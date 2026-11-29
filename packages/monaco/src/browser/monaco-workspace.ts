@@ -42,14 +42,13 @@ import { Selection } from '@theia/monaco-editor-core/esm/vs/editor/common/core/s
 import { TextEdit } from '@theia/monaco-editor-core/esm/vs/editor/common/languages.js';
 import { EndOfLineSequence } from '@theia/monaco-editor-core/esm/vs/editor/common/model.js';
 import { IEditorWorkerService } from '@theia/monaco-editor-core/esm/vs/editor/common/services/editorWorker.js';
-import { TextModelEditSource } from '@theia/monaco-editor-core/esm/vs/editor/common/textModelEditSource.js';
 import { SnippetController2 } from '@theia/monaco-editor-core/esm/vs/editor/contrib/snippet/browser/snippetController2.js';
 import { SnippetParser } from '@theia/monaco-editor-core/esm/vs/editor/contrib/snippet/browser/snippetParser.js';
 import { StandaloneServices } from '@theia/monaco-editor-core/esm/vs/editor/standalone/browser/standaloneServices.js';
-import { UndoRedoGroup } from '@theia/monaco-editor-core/esm/vs/platform/undoRedo/common/undoRedo.js';
 import { MonacoEditorModel, MonacoModelContentChangedEvent } from './monaco-editor-model.js';
 import { MonacoEditor } from './monaco-editor.js';
 import { MonacoTextModelService } from './monaco-text-model-service.js';
+import { EditSources, EditSuggestionId, TextModelEditSource } from '@theia/monaco-editor-core/esm/vs/editor/common/textModelEditSource.js';
 
 export namespace WorkspaceFileEdit {
     export function is(arg: Edit): arg is monaco.languages.IWorkspaceFileEdit {
@@ -89,6 +88,28 @@ export interface WorkspaceFolder {
     readonly uri: Uri;
     readonly name: string;
     readonly index: number;
+}
+
+export interface VersionedExtensionId {
+    readonly extensionId: string;
+    readonly version: string;
+}
+
+export interface ChatApplyEditsSource {
+    readonly source: 'chatApplyEdits';
+    readonly modelId: string | undefined;
+    readonly sessionId: string | undefined;
+    readonly requestId: string | undefined;
+    readonly languageId: string;
+    readonly mode: string | undefined;
+    readonly extensionId: VersionedExtensionId | undefined;
+    readonly codeBlockSuggestionId: string | undefined;
+}
+
+export type EditSource = ChatApplyEditsSource;
+
+export interface ApplyBackgroundEditOptions {
+    readonly reason?: EditSource;
 }
 
 @injectable()
@@ -227,26 +248,39 @@ export class MonacoWorkspace {
         model: MonacoEditorModel,
         editOperations: monaco.editor.IIdentifiedSingleEditOperation[],
         shouldSave?: boolean | ((openEditor: MonacoEditor | undefined, wasDirty: boolean) => boolean),
-        undoRedoGroup?: UndoRedoGroup,
-        reason?: TextModelEditSource
+        options?: ApplyBackgroundEditOptions,
     ): Promise<void> {
         return this.suppressOpenIfDirty(model, async () => {
             const editor = MonacoEditor.findByDocument(this.editorManager, model)[0];
             const wasDirty = !!editor?.document.dirty;
             const cursorState = editor && editor.getControl().getSelections() || [];
 
-            // Unsafe cast to handle duplicate types in @theia/monaco-editor-core
-            // Using types in @theia/monaco-editor-core/esm/vs/editor/common/core/selection.d.ts
-            // instead of     @theia/monaco-editor-core/esm/vs/editor/editor.api.d.ts
+            // Cast to Monaco internal type
             const cursorStateCore = cursorState as unknown as Selection[];
+            const reason = options && options.reason ? this.toEditSource(options.reason) : undefined;
 
             model.textEditorModel.pushStackElement();
-            model.textEditorModel.pushEditOperations(cursorStateCore, editOperations, () => cursorStateCore, undoRedoGroup, reason);
+            model.textEditorModel.pushEditOperations(cursorStateCore, editOperations, () => cursorStateCore, undefined, reason);
             model.textEditorModel.pushStackElement();
             if ((typeof shouldSave === 'function' && shouldSave(editor, wasDirty)) || (!editor && shouldSave)) {
                 await model.save();
             }
         });
+    }
+
+    protected toEditSource(source: EditSource): TextModelEditSource {
+        switch (source.source) {
+            case 'chatApplyEdits':
+                return EditSources.chatApplyEdits({
+                    modelId: source.modelId,
+                    sessionId: source.sessionId,
+                    requestId: source.requestId,
+                    languageId: source.languageId,
+                    mode: source.mode,
+                    extensionId: source.extensionId,
+                    codeBlockSuggestionId: source.codeBlockSuggestionId as unknown as EditSuggestionId,
+                });
+        }
     }
 
     async applyBulkEdit(edits: ResourceEdit[], options?: IBulkEditOptions): Promise<IBulkEditResult> {
