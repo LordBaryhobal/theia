@@ -145,7 +145,18 @@ export class ChangeSetFileService {
             await this.monacoWorkspace.applyBackgroundEdit(document, [{
                 range: document.textEditorModel.getFullModelRange(),
                 text
-            }], () => true);
+            }], () => true, {
+                reason: {
+                    source: 'chatApplyEdits',
+                    modelId: undefined,
+                    sessionId: uri.authority,
+                    requestId: undefined,
+                    languageId: document.textEditorModel.getLanguageId(),
+                    mode: undefined,
+                    extensionId: undefined,
+                    codeBlockSuggestionId: undefined,
+                },
+            });
         } else {
             await this.fileService.write(uri, text);
         }

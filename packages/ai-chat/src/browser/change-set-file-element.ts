@@ -334,8 +334,23 @@ export class ChangeSetFileElement implements ChangeSetElement {
             const currentContent = model.textEditorModel.getValue();
             if (currentContent !== targetContent) {
                 const fullRange = model.textEditorModel.getFullModelRange();
-                await this.monacoWorkspace.applyBackgroundEdit(model,
-                    [{ range: fullRange, text: targetContent, forceMoveMarkers: false }]);
+                await this.monacoWorkspace.applyBackgroundEdit(
+                    model,
+                    [{ range: fullRange, text: targetContent, forceMoveMarkers: false }],
+                    undefined,
+                    {
+                        reason: {
+                            source: 'chatApplyEdits',
+                            modelId: undefined,
+                            sessionId: this.elementProps.chatSessionId,
+                            requestId: this.elementProps.requestId,
+                            languageId: model.languageId,
+                            mode: undefined,
+                            extensionId: undefined,
+                            codeBlockSuggestionId: undefined,
+                        },
+                    },
+                );
             }
             const languageId = model.languageId;
             const uriStr = this.uri.toString();
